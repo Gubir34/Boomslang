@@ -9,7 +9,7 @@
     "auto_update": {
       "display": "Automatic Boomslang updates",
       "type": "enum",
-      "options": [ "auto", "off", "release", "release-preview", "beta", "alpha" ],
+      "options": [ "auto", "off", "beta", "release" ],
       "default": "auto"
     },
     "auto_update_hours": {

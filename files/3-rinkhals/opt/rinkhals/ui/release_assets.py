@@ -140,19 +140,27 @@ def channel_of(tag):
     return 'release'
 
 
+# The channels that still get builds: Beta and Release. Alpha's branch is retired
+# and its printers follow Beta (all the newest work); Release Preview was never
+# built and follows Release. Same as liveChannel in autoupdate.go.
+LIVE_CHANNELS = {'alpha': 'beta', 'release-preview': 'release'}
+
+
+def live_channel(channel):
+    return LIVE_CHANNELS.get(channel, channel)
+
+
 def offered_in_channel(tag, channel):
     """Whether a release is offered to a printer that follows this channel.
 
-    Alpha and Beta get only their own releases; Release gets Release (and
-    Release Preview, which has no builds of its own, gets both). Every channel
-    branch holds everything of the more stable ones (master in beta in alpha),
-    but a promoted build is numbered when it is built, after the Alpha it came
-    from: offering Alpha printers "everything more stable" moved them back to
-    Beta's older code after every promotion. Same rule as the web portal
-    (offeredInChannel in autoupdate.go).
+    Beta gets only Betas, Release only Releases (a retired channel counts as its
+    live one). The beta branch holds everything master has, but a promoted build
+    is numbered when it is built, after the Beta it came from: offering printers
+    "everything more stable" moved them back to older code after every
+    promotion. Same rule as the web portal (offeredInChannel in autoupdate.go).
     """
-    wanted = channel if channel in CHANNELS else 'release'
+    wanted = live_channel(channel if channel in CHANNELS else 'release')
     have = channel_of(tag)
-    if wanted in ('alpha', 'beta'):
-        return have == wanted
+    if wanted == 'beta':
+        return have == 'beta'
     return CHANNELS.index(have) >= CHANNELS.index(wanted)

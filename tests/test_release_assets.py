@@ -120,18 +120,26 @@ class ChannelTests(unittest.TestCase):
         for other in ('20261108_04', 'dev', '', None):
             self.assertEqual(release_assets.channel_of(other), 'release')
 
-    def test_alpha_and_beta_get_only_their_own_releases(self):
-        # a Beta or Release built after an Alpha has a higher number but older code:
-        # offering it to Alpha printers moved them back after every promotion
+    def test_beta_and_release_get_only_their_own_releases(self):
+        # a Release built after a Beta has a higher number but older code: offering
+        # it to Beta printers moved them back after every promotion
         offered = release_assets.offered_in_channel
-        self.assertTrue(offered('2611-6-alpha', 'alpha'))
-        self.assertFalse(offered('2611-7-beta', 'alpha'))
-        self.assertFalse(offered('2611-8-release', 'alpha'))
         self.assertFalse(offered('2611-6-alpha', 'beta'))
         self.assertTrue(offered('2611-6-beta', 'beta'))
         self.assertFalse(offered('2611-6-release', 'beta'))
-        self.assertTrue(offered('2611-6-release-preview', 'release-preview'))
+        self.assertFalse(offered('2611-6-beta', 'release'))
+        self.assertTrue(offered('2611-6-release', 'release'))
+
+    def test_retired_channels_follow_the_live_ones(self):
+        # Alpha's branch is retired: its printers are offered Betas; Release
+        # Preview was never built and follows Release
+        offered = release_assets.offered_in_channel
+        self.assertTrue(offered('2612-2-beta', 'alpha'))
+        self.assertFalse(offered('2612-1-alpha', 'alpha'))
+        self.assertFalse(offered('2612-3-release', 'alpha'))
         self.assertTrue(offered('2611-6-release', 'release-preview'))
+        self.assertEqual(release_assets.live_channel('alpha'), 'beta')
+        self.assertEqual(release_assets.live_channel('release'), 'release')
         self.assertFalse(offered('2611-6-alpha', 'release'))
         self.assertFalse(offered('2611-6-beta', 'release'))
         self.assertTrue(offered('2611-6-release', 'release'))

@@ -24,7 +24,8 @@ func TestPickAutoUpdate(t *testing.T) {
 	}
 	cases := []struct{ name, current, mode, tried, want string }{
 		{"stable picks newest stable", "20261110_01", "stable", "", "20261112_02"},
-		{"test picks newest of all", "20261110_01", "test", "", "20261114_01_test"},
+		// "test" now means Beta, and dated test builds are not Betas
+		{"test takes no dated test build", "20261110_01", "test", "", ""},
 		{"off installs nothing", "20261110_01", "off", "", ""},
 		{"unknown mode installs nothing", "20261110_01", "weird", "", ""},
 		{"up to date", "20261112_02", "stable", "", ""},
@@ -46,19 +47,20 @@ func TestPickAutoUpdateChannels(t *testing.T) {
 		{Tag: "20261116_02", AssetURL: testAsset},
 	}
 	check(t, releases, []struct{ name, current, mode, tried, want string }{
-		{"alpha takes everything", "2611-1-alpha", "alpha", "", "2611-5-alpha"},
+		// Alpha is retired: its printers and the "alpha" setting follow Beta
+		{"alpha follows beta", "2611-1-alpha", "alpha", "", "2611-4-beta"},
 		{"beta skips alpha", "2611-1-alpha", "beta", "", "2611-4-beta"},
-		{"release preview", "2611-1-alpha", "release-preview", "", "2611-3-release-preview"},
+		{"release preview follows release", "2611-1-alpha", "release-preview", "", "2611-2-release"},
 		{"release only", "2611-1-alpha", "release", "", "2611-2-release"},
 		{"old stable means release", "2611-1-alpha", "stable", "", "2611-2-release"},
-		{"old test means alpha", "2611-1-alpha", "test", "", "2611-5-alpha"},
+		{"old test means beta", "2611-1-alpha", "test", "", "2611-4-beta"},
 		{"dated install moves to the names", "20261116_01_test", "release", "", "2611-2-release"},
 		{"nothing newer", "2611-5-alpha", "alpha", "", ""},
 
 		// "auto" follows the channel of the installed version
-		{"auto on an alpha takes alphas", "2611-1-alpha", "auto", "", "2611-5-alpha"},
+		{"auto on an alpha follows beta", "2611-1-alpha", "auto", "", "2611-4-beta"},
 		{"auto on a beta takes betas, not alphas", "2611-1-beta", "auto", "", "2611-4-beta"},
-		{"auto on a release preview", "2611-1-release-preview", "auto", "", "2611-3-release-preview"},
+		{"auto on a release preview follows release", "2611-1-release-preview", "auto", "", "2611-2-release"},
 		{"auto on a release takes releases only", "2611-1-release", "auto", "", "2611-2-release"},
 		{"auto on a dated version means release", "20261116_01_test", "auto", "", "2611-2-release"},
 		{"an unset setting is auto", "2611-1-beta", "", "", "2611-4-beta"},
@@ -68,8 +70,9 @@ func TestPickAutoUpdateChannels(t *testing.T) {
 	})
 }
 
-// A Beta or Release built after an Alpha gets a higher number but holds older code:
-// Alpha and Beta printers must not take it (they did, after every promotion)
+// A Release built after a Beta gets a higher number but holds older code: Beta
+// printers must not take it (they did, after every promotion). Alpha printers
+// (the channel is retired) follow Beta.
 func TestNoChannelTakesAnotherChannelsNewerBuild(t *testing.T) {
 	releases := []RinkhalsRelease{
 		{Tag: "2611-26-release", AssetURL: testAsset},
@@ -78,8 +81,8 @@ func TestNoChannelTakesAnotherChannelsNewerBuild(t *testing.T) {
 		{Tag: "2611-20-beta", IsPrerelease: true, AssetURL: testAsset},
 	}
 	check(t, releases, []struct{ name, current, mode, tried, want string }{
-		{"alpha stays on alpha", "2611-22-alpha", "auto", "", "2611-24-alpha"},
-		{"an up to date alpha takes no newer beta or release", "2611-24-alpha", "alpha", "", ""},
+		{"an alpha printer moves on to beta", "2611-22-alpha", "auto", "", "2611-25-beta"},
+		{"an alpha takes beta, not a newer release", "2611-24-alpha", "alpha", "", "2611-25-beta"},
 		{"beta stays on beta", "2611-20-beta", "auto", "", "2611-25-beta"},
 		{"an up to date beta takes no newer release", "2611-25-beta", "beta", "", ""},
 		{"release takes release", "2611-20-beta", "release", "", "2611-26-release"},
@@ -96,8 +99,8 @@ func TestTheLatestReleaseShownIsTheChannels(t *testing.T) {
 		channel, current, latest string
 		newer                    bool
 	}{
-		{"alpha", "2611-23-alpha", "2611-24-alpha", true},
-		{"alpha", "2611-24-alpha", "2611-24-alpha", false},
+		{"alpha", "2611-23-alpha", "2611-25-beta", true}, // follows beta
+		{"beta", "2611-25-beta", "2611-25-beta", false},
 		{"beta", "2611-24-alpha", "2611-25-beta", true},
 		{"release", "2611-26-release", "2611-26-release", false},
 		{"release", "", "2611-26-release", false},
@@ -116,7 +119,7 @@ func TestTheLatestReleaseShownIsTheChannels(t *testing.T) {
 func TestAutoUpdateModeFollowsTheInstalledChannelByDefault(t *testing.T) {
 	stubAutoUpdate(t, []bool{true}, nil)
 	for version, want := range map[string]string{
-		"2611-3-alpha": "alpha", "2611-3-beta": "beta", "2611-3-release-preview": "release-preview",
+		"2611-3-alpha": "beta", "2611-3-beta": "beta", "2611-3-release-preview": "release",
 		"2611-3-release": "release", "20261116_01_test": "release", "dev": "release",
 	} {
 		autoUpdateCurrent = func() string { return version }

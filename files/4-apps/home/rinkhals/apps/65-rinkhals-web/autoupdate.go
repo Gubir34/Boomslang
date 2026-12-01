@@ -26,15 +26,15 @@ import (
 //
 //	auto             the channel of the installed version (the default)
 //	off              never update automatically
-//	release          Release only
-//	release-preview  Release Preview and Release
-//	beta             Beta only
-//	alpha            Alpha only (every push to the alpha branch makes one)
+//	beta             Beta only (every push to the beta branch makes one)
+//	release          Release only (every push to master makes one)
 //
-// A channel takes only its own builds (offeredInChannel): the alpha branch holds
-// everything Beta and Release have, but a Beta built later gets a higher number.
+// A channel takes only its own builds (offeredInChannel): the beta branch holds
+// everything Release has, but a Release built later gets a higher number.
 //
-// The older values "stable" and "test" still work and mean release and alpha.
+// Alpha is retired: an Alpha printer, and the old values "alpha" and "test",
+// follow Beta, which has all the newest work; "release-preview" and "stable"
+// follow Release (liveChannel).
 //
 // The "auto_update_hours" property limits when it installs, as hours of the
 // printer's clock: "any" (the default) or a window such as "02-06", so the
@@ -199,30 +199,43 @@ func writeUpdateNotice(from, to string) error {
 	return os.WriteFile(autoUpdateNoticePath, data, 0644)
 }
 
-// normalizeAutoUpdateMode turns the setting into "off" or a channel name.
+// liveChannel is the channel that still gets builds for a channel name: Beta
+// and Release do. Alpha's branch is retired and its printers follow Beta, the
+// channel with all the newest work; Release Preview was never built and
+// follows Release.
+func liveChannel(channel string) string {
+	switch channel {
+	case "alpha":
+		return "beta"
+	case "release-preview":
+		return "release"
+	}
+	return channel
+}
+
+// normalizeAutoUpdateMode turns the setting into "off", "beta" or "release".
 // "auto" (the default) follows the channel of the version that is installed:
-// a printer on an Alpha gets Alphas, one on a Beta Betas, one on a Release
-// Releases (offeredInChannel). Whoever installed a
-// test version asked for test versions; nobody on a Release is moved to one.
-// A version that is not a named release (a dated tag, a dev build) counts as
-// Release.
+// a printer on a Beta (or an Alpha) gets Betas, one on a Release Releases
+// (offeredInChannel). Whoever installed a test version asked for test
+// versions; nobody on a Release is moved to one. A version that is not a
+// named release (a dated tag, a dev build) counts as Release.
 func normalizeAutoUpdateMode(mode, current string) string {
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	switch mode {
 	case "", "auto":
 		if channel := releaseTagChannel(current); channel != "" {
-			return channel
+			return liveChannel(channel)
 		}
 		return "release"
 	case "stable": // before the channel names
 		return "release"
 	case "test":
-		return "alpha"
+		return "beta"
 	case "off":
 		return mode
 	}
 	if channelRank(mode) >= 0 {
-		return mode
+		return liveChannel(mode)
 	}
 	return "off" // an unknown value is not a reason to flash the printer
 }
@@ -255,18 +268,17 @@ func writeTriedTag(tag string) error {
 	return os.WriteFile(autoUpdateTriedPath, []byte(tag+"\n"), 0644)
 }
 
-// offeredInChannel: Alpha and Beta printers take only their own channel's builds;
-// Release takes Release (and Release Preview, which has no builds of its own, takes
-// both). Every channel branch holds everything of the more stable ones (master in
-// beta in alpha), but a promoted build is numbered when it is built, after the
-// Alpha it came from: taking "anything more stable" moved Alpha printers back to
-// Beta's older code after every promotion. Same rule as release_assets.py.
+// offeredInChannel: a Beta printer takes only Betas, a Release printer only
+// Releases. The beta branch holds everything master has, but a promoted build is
+// numbered when it is built, after the Beta it came from: taking "anything more
+// stable" moved printers back to older code after every promotion. Retired
+// channel names count as their live channel. Same rule as release_assets.py.
 func offeredInChannel(r *RinkhalsRelease, mode string) bool {
-	rank := releaseRank(r)
-	if mode == "alpha" || mode == "beta" {
-		return rank == channelRank(mode)
+	rank, live := releaseRank(r), liveChannel(mode)
+	if live == "beta" {
+		return rank == channelRank("beta")
 	}
-	return rank >= channelRank(mode)
+	return rank >= channelRank(live)
 }
 
 // pickAutoUpdate returns the newest release to install, or nil. Only release
