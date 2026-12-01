@@ -413,20 +413,16 @@ func buildFirmwareStatus(force bool) (*FirmwareStatus, error) {
 	}
 
 	if rinkhals, err := getRinkhalsCatalog(force); err == nil {
-		// First non-prerelease entry is the latest stable. As with the Anycubic
-		// side, only flag an update when "latest" is strictly higher than what's
-		// installed - someone running a dev/test build (e.g. "20260601_01_test_webui")
-		// shouldn't see "update available" pointing at "20260601_01" when the
-		// dated prefix is the same release in a different channel.
-		for _, r := range rinkhals.Releases {
-			if !r.IsPrerelease {
-				status.LatestRinkhals = r.Tag
-				status.RinkhalsUpdateAvailable = r.Tag != "" &&
-					status.CurrentRinkhals != "" &&
-					releaseTagNewer(r.Tag, status.CurrentRinkhals)
-				break
-			}
+		// The newest release of the channel this printer follows: its automatic
+		// update setting, or the installed version's channel when that is off.
+		// (It used to be the first non-prerelease, and Alpha and Beta are
+		// pre-releases, so no update was ever shown.) As with the Anycubic side,
+		// an update is only flagged when it is strictly newer than what runs.
+		channel := autoUpdateMode()
+		if channel == "off" {
+			channel = normalizeAutoUpdateMode("auto", status.CurrentRinkhals)
 		}
+		status.LatestRinkhals, status.RinkhalsUpdateAvailable = latestInChannel(rinkhals.Releases, channel, status.CurrentRinkhals)
 	} else if err != nil {
 		if status.Notice == "" {
 			status.Notice = "Could not reach the Boomslang releases feed"
@@ -625,6 +621,25 @@ var (
 	releaseNamePattern = regexp.MustCompile(`^(\d{2})(1[0-2]|[1-9])-(\d{1,3})-(alpha|beta|release-preview|release)$`)
 	releaseTagPattern  = regexp.MustCompile(`^(\d{8})_(\d+)`) // dated tags used before the names
 )
+
+// latestInChannel is the newest release offered in a channel, and whether it is
+// newer than current.
+func latestInChannel(releases []RinkhalsRelease, channel, current string) (string, bool) {
+	var latest *RinkhalsRelease
+	for i := range releases {
+		r := &releases[i]
+		if r.Tag == "" || !offeredInChannel(r, channel) {
+			continue
+		}
+		if latest == nil || releaseTagNewer(r.Tag, latest.Tag) {
+			latest = r
+		}
+	}
+	if latest == nil {
+		return "", false
+	}
+	return latest.Tag, current != "" && releaseTagNewer(latest.Tag, current)
+}
 
 // releaseChannels lists the channels from least to most stable.
 var releaseChannels = []string{"alpha", "beta", "release-preview", "release"}

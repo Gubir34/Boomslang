@@ -143,8 +143,16 @@ def channel_of(tag):
 def offered_in_channel(tag, channel):
     """Whether a release is offered to a printer that follows this channel.
 
-    A channel gets its own releases and every more stable one: Alpha gets
-    everything, Beta gets Beta and Release, Release only Release.
+    Alpha and Beta get only their own releases; Release gets Release (and
+    Release Preview, which has no builds of its own, gets both). Every channel
+    branch holds everything of the more stable ones (master in beta in alpha),
+    but a promoted build is numbered when it is built, after the Alpha it came
+    from: offering Alpha printers "everything more stable" moved them back to
+    Beta's older code after every promotion. Same rule as the web portal
+    (offeredInChannel in autoupdate.go).
     """
     wanted = channel if channel in CHANNELS else 'release'
-    return CHANNELS.index(channel_of(tag)) >= CHANNELS.index(wanted)
+    have = channel_of(tag)
+    if wanted in ('alpha', 'beta'):
+        return have == wanted
+    return CHANNELS.index(have) >= CHANNELS.index(wanted)

@@ -15,9 +15,10 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
-# Shares the release numbers with auto-release.yml: one build at a time
+# It makes Beta releases: one at a time with the beta branch's own builds
+# (auto-release.yml groups by branch)
 concurrency:
-  group: auto-release
+  group: auto-release-beta
   cancel-in-progress: false
 
 jobs:

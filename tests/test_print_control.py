@@ -54,18 +54,37 @@ class ReadTests(unittest.TestCase):
 
 
 class SendTests(unittest.TestCase):
-    def test_a_print_starts_only_when_idle(self):
+    def test_a_print_starts_unless_one_is_running(self):
         fake = FakeMoonraker()
-        pc.start('My part.gcode', printer_busy=lambda: False, http=fake)
+        pc.start('My part.gcode', running=lambda: '', http=fake)
         method, path = fake.sent[-1]
         self.assertEqual((method, urlparse(path).path), ('POST', '/printer/print/start'))
         self.assertEqual(parse_qs(urlparse(path).query)['filename'], ['My part.gcode'])
         for bad in ('../etc/passwd', '/abs.gcode', ''):
             with self.assertRaises(pc.PrintError):
-                pc.start(bad, printer_busy=lambda: False, http=fake)
+                pc.start(bad, running=lambda: '', http=fake)
         with self.assertRaises(pc.PrintError):
-            pc.start('x.gcode', printer_busy=lambda: True, http=fake)
+            pc.start('x.gcode', running=lambda: 'the printer is printing', http=fake)
         self.assertEqual(len(fake.sent), 1)
+
+    def query(self, state, active=False):
+        return FakeMoonraker({'/printer/objects/query': {'result': {'status': {
+            'print_stats': {'state': state}, 'virtual_sdcard': {'is_active': active},
+            'extruder': {'temperature': 205, 'target': 210}, 'heater_bed': {'temperature': 58, 'target': 60}}}}})
+
+    def test_after_a_preheat_a_print_can_start(self):
+        # the usual order: PLA preheat, then print (refused before: heating counted as busy)
+        fake = self.query('standby')
+        self.assertEqual(pc.print_running(fake), '')
+        pc.start('Benchy.gcode', http=fake)
+        self.assertEqual(urlparse(fake.sent[-1][1]).path, '/printer/print/start')
+
+    def test_no_second_print_while_one_runs_or_when_it_cannot_be_told(self):
+        for fake in (self.query('printing'), self.query('paused'), self.query('standby', active=True),
+                     self.query(''), FakeMoonraker(fail=True)):
+            self.assertTrue(pc.print_running(fake))
+            with self.assertRaises(pc.PrintError):
+                pc.start('x.gcode', http=fake)
 
     def test_pause_resume_cancel(self):
         fake = FakeMoonraker()

@@ -27,7 +27,7 @@ APP = next(n for n in TREE.body if isinstance(n, ast.ClassDef) and n.name == 'Ri
 
 WANTED = ('layout', 'layout_aero_home', 'home_show_link', 'home_show_update', 'home_power', 'home_tick_clock',
           'home_refresh', 'choose_theme', 'choose_mode', 'home_clear', 'aero_glass', 'aero_light', 'aero_orb',
-          'home_glyph', 'home_ink', 'home_ink_off', 'print_entry')
+          'home_glyph', 'home_ink', 'home_ink_off', 'print_entry', 'confirm_stop')
 
 
 def load_class(lv, lvr):
@@ -48,9 +48,11 @@ def load_class(lv, lvr):
         'liquid_layout': mock.MagicMock(), 'liquid_ui': mock.MagicMock(),
         'ASSETS_PATH': '/assets', 'RINKHALS_VERSION': '2611-4-alpha',
         'display_version': lambda v: '2611 4 Alpha', 'ellipsis': lambda t, n: t,
-        'printer_ip': lambda: '192.168.1.5', 'run_async': lambda fn: None, 'reader': mock.MagicMock(),
+        'printer_ip': lambda: '192.168.1.5', 'run_async': mock.MagicMock(name='run_async'), 'reader': mock.MagicMock(),
+        'printing_now': mock.MagicMock(name='printing_now', return_value=''),
     }
     exec(compile(code, 'rinkhals-ui-aero', 'exec'), namespace)
+    namespace['AeroApp'].namespace = namespace
     return namespace['AeroApp']
 
 
@@ -180,16 +182,37 @@ class AeroHomeTests(unittest.TestCase):
         power(None); self.app.show_selection_dialog.assert_called_once()
         back(None); self.app.quit.assert_called_once()
 
+    def ask(self, chosen, option, printing=''):
+        """Choose a power option and run the check that runs off the screen's thread."""
+        ns = self.App.namespace
+        ns['printing_now'].return_value = printing
+        ns['run_async'].reset_mock()
+        self.app.show_text_dialog.reset_mock()
+        chosen(option)
+        ns['run_async'].call_args.args[0]()
+        return self.app.show_text_dialog.call_args
+
     def test_the_power_orb_asks_before_each_action(self):
         self.app.layout()
         self.orb_taps()[5](None)
         options, chosen = self.app.show_selection_dialog.call_args.args
         self.assertEqual(options, ['Restart Boomslang', 'Reboot printer', 'Switch to stock'])
         for option, action in zip(options, (self.app.restart_rinkhals, self.app.reboot_printer, self.app.stop_rinkhals)):
-            self.app.show_text_dialog.reset_mock()
-            chosen(option)
-            self.assertEqual(self.app.show_text_dialog.call_args.kwargs['callback'], action)   # confirmed first, then done
+            asked = self.ask(chosen, option)
+            self.assertEqual(asked.kwargs['callback'], action)   # confirmed first, then done
+            self.assertNotIn('Careful', asked.args[0])
             action.assert_not_called()
+
+    def test_during_a_print_the_question_warns_that_it_stops_the_print(self):
+        # each of these stops gklib, and the print with it
+        self.app.layout()
+        self.orb_taps()[5](None)
+        options, chosen = self.app.show_selection_dialog.call_args.args
+        for option in options:
+            asked = self.ask(chosen, option, printing='the printer is printing')
+            self.assertIn('Careful: the printer is printing', asked.args[0])
+            self.assertIn('stops the print', asked.args[0])
+            self.assertEqual(asked.kwargs['action'], 'Stop it anyway')
 
     def test_the_power_orb_before_the_background_build_says_so(self):
         self.app.modal_selection = None

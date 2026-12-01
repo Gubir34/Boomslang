@@ -56,9 +56,15 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
-# One build at a time so two quick pushes get different numbers
+# One build at a time per channel branch (or tag). A single group for all of
+# them lost builds: GitHub keeps only one waiting run per group and cancels the
+# one before it, so pushing master and then beta right away cancelled master's
+# Release while an Alpha was still building. Builds of different channels can
+# now run side by side; two that start in the same seconds may get the same
+# number, with different channel names (2611-26-beta, 2611-26-release), which
+# printers handle: they only take releases of their own channel.
 concurrency:
-  group: auto-release
+  group: auto-release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,12 +22,13 @@ import (
 //go:embed all:ui
 var uiFiles embed.FS
 
+// The terminal and the log stream are WebSockets, and the terminal is a root
+// shell: only pages of the portal itself (or the Vite dev server) may open them.
+// Allowing every origin let any web page the user visited try to reach them.
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		return true // Allow all origins for MVP
-	},
+	CheckOrigin:     sameOrigin,
 }
 
 type FileInfo struct {
@@ -254,7 +256,9 @@ func handleTerminal(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleTools(w http.ResponseWriter, r *http.Request) {
-	if r.Method != "POST" && r.Method != "GET" {
+	// POST only: these reset, clean or uninstall, and a GET can be set off by a
+	// plain link or picture on any page (the portal itself always POSTs)
+	if r.Method != "POST" {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -276,6 +280,11 @@ func handleTools(w http.ResponseWriter, r *http.Request) {
 	case "clean-rinkhals":
 		scriptPath = "/opt/rinkhals/tools/clean-rinkhals.sh"
 	case "uninstall-rinkhals":
+		// it stops everything and reboots: never in the middle of a print
+		if reason := manualInstallBlocker(); reason != "" {
+			http.Error(w, "Printer is busy: "+reason, http.StatusConflict)
+			return
+		}
 		scriptPath = "/opt/rinkhals/tools/rinkhals-uninstall.sh"
 	default:
 		http.Error(w, "Invalid action", http.StatusBadRequest)
@@ -413,6 +422,45 @@ func corsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// sameOrigin is true for requests from the portal's own pages, from the Vite dev
+// server, and from callers that send no Origin (scripts, the touch screen, curl).
+// Browsers send Origin with every cross-site POST and WebSocket, and also send
+// the saved Basic auth login with them, so the login alone does not show that
+// the portal itself asked.
+func sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || allowedOrigins[origin] {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false // includes "null" (sandboxed pages, local files)
+	}
+	for _, host := range []string{r.Host, r.Header.Get("X-Forwarded-Host")} {
+		if host != "" && strings.EqualFold(u.Host, host) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameOriginMiddleware refuses requests that change something (anything but
+// GET, HEAD and OPTIONS) when another site's page sent them: installs, app
+// changes, file edits, tools. Reading stays open to the portal's callers as before.
+func sameOriginMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+		default:
+			if !sameOrigin(r) {
+				http.Error(w, "Cross-site request refused", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func basicAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		expectedUser, expectedPass := getCredentials()
@@ -501,7 +549,7 @@ func startWebServer() {
 
 	log.Println("Starting Boomslang Web Portal on :8090")
 
-	handler := corsMiddleware(basicAuthMiddleware(mux))
+	handler := corsMiddleware(sameOriginMiddleware(basicAuthMiddleware(mux)))
 
 	if err := http.ListenAndServe(":8090", handler); err != nil {
 		log.Fatalf("HTTP server failed: %v", err)

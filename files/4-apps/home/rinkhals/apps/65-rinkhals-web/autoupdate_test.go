@@ -31,7 +31,8 @@ func TestPickAutoUpdate(t *testing.T) {
 		{"newer local build is never downgraded", "20261120_01", "test", "", ""},
 		{"dev build is never updated", "abc1234", "stable", "", ""},
 		{"tried tag is skipped", "20261110_01", "stable", "20261112_02", ""},
-		{"tried test tag falls back to stable", "20261110_01", "test", "20261114_01_test", "20261112_02"},
+		// an Alpha printer whose newest Alpha was tried does not move to another channel
+		{"tried test tag does not fall back to stable", "20261110_01", "test", "20261114_01_test", ""},
 	}
 	check(t, releases, cases)
 }
@@ -65,6 +66,51 @@ func TestPickAutoUpdateChannels(t *testing.T) {
 		{"an explicit choice beats the installed channel", "2611-1-alpha", "release", "", "2611-2-release"},
 		{"off is off on any channel", "2611-1-alpha", "off", "", ""},
 	})
+}
+
+// A Beta or Release built after an Alpha gets a higher number but holds older code:
+// Alpha and Beta printers must not take it (they did, after every promotion)
+func TestNoChannelTakesAnotherChannelsNewerBuild(t *testing.T) {
+	releases := []RinkhalsRelease{
+		{Tag: "2611-26-release", AssetURL: testAsset},
+		{Tag: "2611-25-beta", IsPrerelease: true, AssetURL: testAsset},
+		{Tag: "2611-24-alpha", IsPrerelease: true, AssetURL: testAsset},
+		{Tag: "2611-20-beta", IsPrerelease: true, AssetURL: testAsset},
+	}
+	check(t, releases, []struct{ name, current, mode, tried, want string }{
+		{"alpha stays on alpha", "2611-22-alpha", "auto", "", "2611-24-alpha"},
+		{"an up to date alpha takes no newer beta or release", "2611-24-alpha", "alpha", "", ""},
+		{"beta stays on beta", "2611-20-beta", "auto", "", "2611-25-beta"},
+		{"an up to date beta takes no newer release", "2611-25-beta", "beta", "", ""},
+		{"release takes release", "2611-20-beta", "release", "", "2611-26-release"},
+		{"release preview takes release", "2611-20-beta", "release-preview", "", "2611-26-release"},
+	})
+}
+
+func TestTheLatestReleaseShownIsTheChannels(t *testing.T) {
+	releases := []RinkhalsRelease{
+		{Tag: "2611-26-release"}, {Tag: "2611-25-beta", IsPrerelease: true},
+		{Tag: "2611-24-alpha", IsPrerelease: true}, {Tag: "2611-23-alpha", IsPrerelease: true},
+	}
+	cases := []struct {
+		channel, current, latest string
+		newer                    bool
+	}{
+		{"alpha", "2611-23-alpha", "2611-24-alpha", true},
+		{"alpha", "2611-24-alpha", "2611-24-alpha", false},
+		{"beta", "2611-24-alpha", "2611-25-beta", true},
+		{"release", "2611-26-release", "2611-26-release", false},
+		{"release", "", "2611-26-release", false},
+	}
+	for _, c := range cases {
+		latest, newer := latestInChannel(releases, c.channel, c.current)
+		if latest != c.latest || newer != c.newer {
+			t.Errorf("%s on %q: got %q %v, want %q %v", c.channel, c.current, latest, newer, c.latest, c.newer)
+		}
+	}
+	if latest, _ := latestInChannel(nil, "alpha", "2611-1-alpha"); latest != "" {
+		t.Errorf("no releases: %q", latest)
+	}
 }
 
 func TestAutoUpdateModeFollowsTheInstalledChannelByDefault(t *testing.T) {

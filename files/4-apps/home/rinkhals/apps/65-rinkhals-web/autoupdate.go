@@ -24,14 +24,15 @@ import (
 // The "auto_update" property of this app chooses what is installed (set it
 // in Boomslang > Apps > Boomslang Web, or in the portal's Apps page):
 //
-//	auto             the channel of the installed version (the default): on an
-//	                 Alpha every release, on a Beta Beta and more stable, on a
-//	                 Release only Releases
+//	auto             the channel of the installed version (the default)
 //	off              never update automatically
 //	release          Release only
 //	release-preview  Release Preview and Release
-//	beta             Beta and everything more stable
-//	alpha            every release (every push to master makes an Alpha)
+//	beta             Beta only
+//	alpha            Alpha only (every push to the alpha branch makes one)
+//
+// A channel takes only its own builds (offeredInChannel): the alpha branch holds
+// everything Beta and Release have, but a Beta built later gets a higher number.
 //
 // The older values "stable" and "test" still work and mean release and alpha.
 //
@@ -200,8 +201,8 @@ func writeUpdateNotice(from, to string) error {
 
 // normalizeAutoUpdateMode turns the setting into "off" or a channel name.
 // "auto" (the default) follows the channel of the version that is installed:
-// a printer on an Alpha gets every release, one on a Beta gets Beta and
-// anything more stable, one on a Release only Releases. Whoever installed a
+// a printer on an Alpha gets Alphas, one on a Beta Betas, one on a Release
+// Releases (offeredInChannel). Whoever installed a
 // test version asked for test versions; nobody on a Release is moved to one.
 // A version that is not a named release (a dated tag, a dev build) counts as
 // Release.
@@ -254,6 +255,20 @@ func writeTriedTag(tag string) error {
 	return os.WriteFile(autoUpdateTriedPath, []byte(tag+"\n"), 0644)
 }
 
+// offeredInChannel: Alpha and Beta printers take only their own channel's builds;
+// Release takes Release (and Release Preview, which has no builds of its own, takes
+// both). Every channel branch holds everything of the more stable ones (master in
+// beta in alpha), but a promoted build is numbered when it is built, after the
+// Alpha it came from: taking "anything more stable" moved Alpha printers back to
+// Beta's older code after every promotion. Same rule as release_assets.py.
+func offeredInChannel(r *RinkhalsRelease, mode string) bool {
+	rank := releaseRank(r)
+	if mode == "alpha" || mode == "beta" {
+		return rank == channelRank(mode)
+	}
+	return rank >= channelRank(mode)
+}
+
 // pickAutoUpdate returns the newest release to install, or nil. Only release
 // tags strictly newer than the running version count (a dev build never gets
 // updated), only channels at least as stable as the mode, never the tag that
@@ -263,14 +278,13 @@ func pickAutoUpdate(releases []RinkhalsRelease, current, mode, tried string) *Ri
 	if mode == "off" {
 		return nil
 	}
-	minRank := channelRank(mode)
 	var best *RinkhalsRelease
 	for i := range releases {
 		r := &releases[i]
 		if r.AssetURL == "" || r.Tag == "" || r.Tag == tried {
 			continue
 		}
-		if releaseRank(r) < minRank {
+		if !offeredInChannel(r, mode) {
 			continue
 		}
 		if !releaseTagNewer(r.Tag, current) {

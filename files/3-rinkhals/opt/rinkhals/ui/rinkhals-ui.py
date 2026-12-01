@@ -384,9 +384,6 @@ class RinkhalsUiApp(BaseApp):
                 return
             self.show_qr_dialog(f'http://{ip}:{port}', f'{name}\nhttp://{ip}:{port}')
 
-        def confirm(text, action):
-            self.show_text_dialog(text, action='Yes', callback=action)
-
         # Header: logo, name, model and address, version pill
         header = row_of(self.screen_main, lv.dpx(40))
         header.set_flex_align(lv.FLEX_ALIGN.START, lv.FLEX_ALIGN.CENTER, lv.FLEX_ALIGN.CENTER)
@@ -439,8 +436,8 @@ class RinkhalsUiApp(BaseApp):
         card(row, lvr.LEMSEARCH_ICON, 'LemSearch Lite', 'Search and read the web', self.browser_show)
 
         row = row_of(self.screen_main)
-        flat(row, '\uf053', 'Restart', lambda: confirm('Are you sure you want\nto restart Boomslang?', self.restart_rinkhals))
-        flat(row, '\ue8ac', 'Reboot', lambda: confirm('Are you sure you want\nto reboot your printer?', self.reboot_printer))
+        flat(row, '\uf053', 'Restart', lambda: self.confirm_stop('Are you sure you want\nto restart Boomslang?', self.restart_rinkhals))
+        flat(row, '\ue8ac', 'Reboot', lambda: self.confirm_stop('Are you sure you want\nto reboot your printer?', self.reboot_printer))
         flat(row, '\ue8b8', 'Settings', lambda: self.show_screen(self.screen_advanced), lvr.COLOR_DANGER)
 
     # --- Aero theme (branding/ui-mockups/png/Aero.png, design.md) -------------------
@@ -529,6 +526,20 @@ class RinkhalsUiApp(BaseApp):
             return
         self.show_qr_dialog(f'http://{ip}:{port}', f'{name}\nhttp://{ip}:{port}')
 
+    def confirm_stop(self, question, callback):
+        """Ask before restarting Boomslang, rebooting or switching to stock. Each of these
+        stops gklib, and with it a running print (a heater can be left on): when the
+        printer is printing or heating, the question says so first."""
+        def ask():
+            reason = printing_now()
+            with lvr.lock():
+                if reason:
+                    self.show_text_dialog(f'Careful: {reason}.\nThis stops the print and can\nleave a heater on.\n\n{question}',
+                                          action='Stop it anyway', action_color=lvr.COLOR_DANGER, callback=callback)
+                else:
+                    self.show_text_dialog(question, action='Yes', callback=callback)
+        run_async(ask)
+
     def home_power(self):
         options = ['Restart Boomslang', 'Reboot printer', 'Switch to stock']
         if not getattr(self, 'modal_selection', None):
@@ -537,12 +548,11 @@ class RinkhalsUiApp(BaseApp):
 
         def chosen(option):
             if option == options[0]:
-                self.show_text_dialog('Are you sure you want\nto restart Boomslang?', action='Yes', callback=self.restart_rinkhals)
+                self.confirm_stop('Are you sure you want\nto restart Boomslang?', self.restart_rinkhals)
             elif option == options[1]:
-                self.show_text_dialog('Are you sure you want\nto reboot your printer?', action='Yes', callback=self.reboot_printer)
+                self.confirm_stop('Are you sure you want\nto reboot your printer?', self.reboot_printer)
             else:
-                self.show_text_dialog('Are you sure you want\nto switch to stock firmware?\n\nYou can reboot your printer\nto start Boomslang again',
-                                      action='Yes', callback=self.stop_rinkhals)
+                self.confirm_stop('Are you sure you want\nto switch to stock firmware?\n\nYou can reboot your printer\nto start Boomslang again', self.stop_rinkhals)
         self.show_selection_dialog(options, chosen)
 
     def layout_aero_home(self):
@@ -725,6 +735,7 @@ class RinkhalsUiApp(BaseApp):
     # print, follow it, pause, resume or cancel it, and preheat or cool down. All through
     # Moonraker (print_control.py). The home's status line opens it.
     PRINT_REFRESH_SECONDS = 2
+    PRINT_LOADING = 'loading'      # before the first answer: not "can't be reached"
 
     def print_entry(self, label):
         if not getattr(self, 'print_screens', False):
@@ -814,7 +825,7 @@ class RinkhalsUiApp(BaseApp):
         screen.files.set_flex_grow(1)
         screen.files.set_style_min_height(0, lv.STATE.DEFAULT)
         screen.files.set_style_pad_row(0, lv.STATE.DEFAULT)
-        screen.last_status = None
+        screen.last_status = self.PRINT_LOADING
 
     def show_print(self):
         self.print_generation = getattr(self, 'print_generation', 0) + 1
@@ -842,7 +853,7 @@ class RinkhalsUiApp(BaseApp):
                     self.print_fill_status(status)
                 time.sleep(self.PRINT_REFRESH_SECONDS)
 
-        self.print_fill_status(screen.last_status)
+        self.print_fill_status(self.PRINT_LOADING)
         run_async(files)
         import threading
         threading.Thread(target=loop, daemon=True).start()
@@ -850,6 +861,14 @@ class RinkhalsUiApp(BaseApp):
     def print_fill_status(self, status):
         screen = self.screen_print
         screen.last_status = status
+        if status == self.PRINT_LOADING:
+            screen.label_state.set_text('Reading the printer...')
+            screen.label_info.set_text('')
+            screen.label_temps.set_text('')
+            screen.bar.set_width(0)
+            for row in (screen.row_print, screen.row_idle, screen.track):
+                row.add_flag(lv.OBJ_FLAG.HIDDEN)
+            return
         if status is None:
             screen.label_state.set_text('The printer can\'t be reached')
             screen.label_info.set_text('Moonraker is not answering. Is it on in Apps?')
@@ -857,6 +876,7 @@ class RinkhalsUiApp(BaseApp):
             screen.bar.set_width(0)
             screen.row_print.add_flag(lv.OBJ_FLAG.HIDDEN)
             screen.row_idle.add_flag(lv.OBJ_FLAG.HIDDEN)
+            screen.track.add_flag(lv.OBJ_FLAG.HIDDEN)
             return
         busy = print_control.busy(status)
         name = home_tools.STATE_NAMES.get(status['state'], status['state'].capitalize() or 'Idle')
@@ -917,7 +937,7 @@ class RinkhalsUiApp(BaseApp):
         def go():
             def work():
                 try:
-                    print_control.start(path, printer_busy=browser_tools.printer_busy)
+                    print_control.start(path)
                     message = None
                 except print_control.PrintError as e:
                     message = str(e)
@@ -937,7 +957,7 @@ class RinkhalsUiApp(BaseApp):
         run_async(run)
 
     def print_pause_or_resume(self):
-        status = self.screen_print.last_status
+        status = self.print_status_known()
         action = 'resume' if status and status['state'] == 'paused' else 'pause'
         self.print_request(lambda: print_control.command(action))
 
@@ -945,8 +965,12 @@ class RinkhalsUiApp(BaseApp):
         self.show_text_dialog('Cancel the print?\nThis can\'t be undone.', action='Cancel print', action_color=lvr.COLOR_DANGER,
                               callback=lambda: self.print_request(lambda: print_control.command('cancel')))
 
+    def print_status_known(self):
+        status = self.screen_print.last_status
+        return status if isinstance(status, dict) else None
+
     def print_preheat(self, name):
-        if print_control.busy(self.screen_print.last_status):
+        if print_control.busy(self.print_status_known()):
             return
         nozzle, bed = print_control.PRESETS[name]
         self.print_temperatures(nozzle, bed)
@@ -989,7 +1013,8 @@ class RinkhalsUiApp(BaseApp):
                         'Boomslang turns\nthis off again by itself.')
                 if look.endswith('-light'):
                     text += '\n\nIts icons stay white, so some\nare hard to see on a light look.'
-            self.show_text_dialog(f'{text}\n\nRestart Boomslang now?', action='Restart', callback=self.restart_rinkhals)
+            self.show_text_dialog(f'{text}\n\nRestart Boomslang now?', action='Restart',
+                                  callback=lambda: self.confirm_stop('Restart Boomslang now?', self.restart_rinkhals))
         self.show_selection_dialog(options, chosen)
 
     def choose_mode(self):
@@ -1441,7 +1466,7 @@ class RinkhalsUiApp(BaseApp):
                 button_reboot = lvr.button(panel_buttons)
                 button_reboot.set_width(lv.pct(100))
                 button_reboot.set_text('Reboot printer')
-                button_reboot.add_event_cb(lambda e: self.show_text_dialog('Are you sure you want\nto reboot your printer?', action='Yes', callback=lambda: self.reboot_printer()), lv.EVENT_CODE.CLICKED, None)
+                button_reboot.add_event_cb(lambda e: self.confirm_stop('Are you sure you want\nto reboot your printer?', self.reboot_printer), lv.EVENT_CODE.CLICKED, None)
                 
                 button_info = lvr.button(panel_buttons)
                 button_info.set_width(lv.pct(100))
@@ -1451,12 +1476,12 @@ class RinkhalsUiApp(BaseApp):
                 button_restart = lvr.button(panel_buttons)
                 button_restart.set_width(lv.pct(100))
                 button_restart.set_text('Restart Boomslang')
-                button_restart.add_event_cb(lambda e: self.show_text_dialog('Are you sure you want\nto restart Boomslang?', action='Yes', callback=lambda: self.restart_rinkhals()), lv.EVENT_CODE.CLICKED, None)
+                button_restart.add_event_cb(lambda e: self.confirm_stop('Are you sure you want\nto restart Boomslang?', self.restart_rinkhals), lv.EVENT_CODE.CLICKED, None)
                 
                 button_stock = lvr.button(panel_buttons)
                 button_stock.set_width(lv.pct(100))
                 button_stock.set_text('Switch to stock')
-                button_stock.add_event_cb(lambda e: self.show_text_dialog('Are you sure you want\nto switch to stock firmware?\n\nYou can reboot your printer\nto start Boomslang again', action='Yes', callback=lambda: self.stop_rinkhals()), lv.EVENT_CODE.CLICKED, None)
+                button_stock.add_event_cb(lambda e: self.confirm_stop('Are you sure you want\nto switch to stock firmware?\n\nYou can reboot your printer\nto start Boomslang again', self.stop_rinkhals), lv.EVENT_CODE.CLICKED, None)
 
                 button_disable = lvr.button(panel_buttons)
                 button_disable.set_width(lv.pct(100))

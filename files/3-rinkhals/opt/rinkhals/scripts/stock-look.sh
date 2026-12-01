@@ -36,7 +36,9 @@ start_stock_screen() {
     LD_PRELOAD=$STOCK_LOOK_LIB ./K3SysUi >> $RINKHALS_LOGS/K3SysUi.log 2>&1 &
     STOCK_SCREEN_PID=$!
 
-    # The watch: if the stock screen ends early, turn the look off and start again
+    # The watch: if the stock screen ends early, turn the look off and start again.
+    # Its output goes nowhere: a closed stdout must not stop it with SIGPIPE halfway
+    # (log writes to rinkhals.log as well). No setsid: Boomslang's busybox has none.
     (
         WAITED=0
         while [ $WAITED -lt $STOCK_LOOK_TRIAL ]; do
@@ -45,9 +47,9 @@ start_stock_screen() {
             if ! kill -0 $STOCK_SCREEN_PID 2> /dev/null; then
                 echo off > $STOCK_LOOK_FILE
                 log "/!\ The stock screen stopped ${WAITED}s after starting with the $STOCK_LOOK look: the look is off again, restarting"
-                setsid $RINKHALS_ROOT/start.sh > /dev/null 2>&1 < /dev/null &
+                $RINKHALS_ROOT/start.sh > /dev/null 2>&1 < /dev/null &
                 exit 0
             fi
         done
-    ) &
+    ) > /dev/null 2>&1 < /dev/null &
 }

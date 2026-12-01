@@ -290,7 +290,7 @@ def download_print_file(url, folder=None, get=None, printing=lambda: False, free
     name_for = name_for or print_file_name
     max_bytes = max_bytes or MAX_PRINT_FILE_BYTES
     if printing():
-        raise DownloadError('The printer is printing. Download the file when it is done.')
+        raise DownloadError('The printer is printing or heating. Download the file when it is idle.')
     if get is None:
         import requests
         get = requests.get
@@ -332,7 +332,7 @@ def download_print_file(url, folder=None, get=None, printing=lambda: False, free
         if total and done < total:
             raise DownloadError('The download was cut off. Try again.')
         if printing():
-            raise DownloadError('A print started while downloading; the file was not kept.')
+            raise DownloadError('The printer started printing or heating while downloading; the file was not kept.')
         target = os.path.join(folder, name)
         os.replace(temporary, target)
         temporary = None

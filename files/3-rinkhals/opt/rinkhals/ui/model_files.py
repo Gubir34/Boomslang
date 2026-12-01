@@ -294,7 +294,7 @@ def extract_plate(path, plate, model_code, folder=None, printing=lambda: False, 
     """
     folder = folder or browser_tools.GCODE_DIR
     if printing():
-        raise ModelError('The printer is printing. Copy the file when it is done.')
+        raise ModelError('The printer is printing or heating. Copy the file when it is idle.')
     info = threemf_info(path)
     problem = sliced_for_problem(info, model_code)
     if problem:
@@ -320,7 +320,7 @@ def extract_plate(path, plate, model_code, folder=None, printing=lambda: False, 
                         break
                     target.write(chunk)
         if printing():
-            raise ModelError('A print started while copying; the file was not kept.')
+            raise ModelError('The printer started printing or heating while copying; the file was not kept.')
         destination = os.path.join(folder, name)
         os.replace(temporary, destination)
         return destination

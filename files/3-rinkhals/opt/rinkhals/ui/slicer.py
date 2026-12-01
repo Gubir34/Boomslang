@@ -305,7 +305,7 @@ def slice_model(model_path, model_code, folder=None, printing=lambda: False, run
     if code not in PROFILES or code not in model_files.PRINTERS:
         raise SliceError('There is no slicing profile for this printer.')
     if printing():
-        raise SliceError('The printer is printing. Slice the model when it is done.')
+        raise SliceError('The printer is printing or heating. Slice the model when it is idle.')
     engine = engine or ENGINE
     if not os.path.exists(engine):
         raise SliceError('The slicing engine is not installed.')
@@ -355,7 +355,7 @@ def slice_model(model_path, model_code, folder=None, printing=lambda: False, run
         if problem:
             raise SliceError(f'The result did not pass the safety check, so it was not kept. {problem}')
         if printing():
-            raise SliceError('A print started while slicing; the result was not kept.')
+            raise SliceError('The printer started printing or heating while slicing; the result was not kept.')
         stem = os.path.basename(model_path)
         for suffix in ('.gcode.3mf', '.3mf', '.stl'):
             if stem.lower().endswith(suffix):

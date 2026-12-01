@@ -134,7 +134,12 @@ type compatibilityReport struct {
 
 // --- helpers ---
 
+// appendInstallLog takes firmwareInstallMu itself: the HTTP handlers read
+// installLog and installWaiters under it while an install writes the log from
+// its own goroutine. No caller holds the lock when calling this.
 func appendInstallLog(line string) {
+	firmwareInstallMu.Lock()
+	defer firmwareInstallMu.Unlock()
 	stamp := time.Now().Format("15:04:05")
 	entry := stamp + " " + line
 	installLog = append(installLog, entry)

@@ -66,7 +66,7 @@ type autoUpdateEntry struct {
 
 // describeAutoUpdateCheck turns what autoUpdateOnce returned into the status shown.
 func describeAutoUpdateCheck(mode string, err error) autoUpdateStatus {
-	status := autoUpdateStatus{Checked: autoUpdateNow(), Mode: mode}
+	status := autoUpdateStatus{Checked: autoUpdateNow().Truncate(time.Second), Mode: mode}
 	var wait *autoUpdateWait
 	var held *autoUpdateHeld
 	var failed *autoUpdateFailed
@@ -111,7 +111,8 @@ func readAutoUpdateHistory() []autoUpdateEntry {
 }
 
 func writeAutoUpdatePending(from, to string) error {
-	return writeJSONFile(autoUpdatePendingPath, autoUpdateEntry{Time: autoUpdateNow(), From: from, To: to})
+	// whole seconds: browsers and Python read those however the clock is set
+	return writeJSONFile(autoUpdatePendingPath, autoUpdateEntry{Time: autoUpdateNow().Truncate(time.Second), From: from, To: to})
 }
 
 // settleAutoUpdate records how a started automatic install ended, once. message

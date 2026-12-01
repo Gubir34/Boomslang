@@ -1510,8 +1510,9 @@ class BaseApp:
             lv.unlock()
 
             if force or not self.cache_rinkhals_latest:
-                # The newest release of the installed version's channel (and
-                # more stable ones): an Alpha is told about the next Alpha
+                # The newest release of the installed version's channel only
+                # (release_assets.offered_in_channel): an Alpha is told about the
+                # next Alpha, not about a Beta built later from older code
                 channel = channel_of(rinkhals_current.version if rinkhals_current else None)
                 self.cache_rinkhals_latest = Rinkhals.get_latest_version(channel=channel)
 

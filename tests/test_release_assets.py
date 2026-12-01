@@ -120,13 +120,18 @@ class ChannelTests(unittest.TestCase):
         for other in ('20261108_04', 'dev', '', None):
             self.assertEqual(release_assets.channel_of(other), 'release')
 
-    def test_each_channel_gets_its_own_and_more_stable_releases(self):
+    def test_alpha_and_beta_get_only_their_own_releases(self):
+        # a Beta or Release built after an Alpha has a higher number but older code:
+        # offering it to Alpha printers moved them back after every promotion
         offered = release_assets.offered_in_channel
-        for tag in ('2611-6-alpha', '2611-6-beta', '2611-6-release'):
-            self.assertTrue(offered(tag, 'alpha'))
+        self.assertTrue(offered('2611-6-alpha', 'alpha'))
+        self.assertFalse(offered('2611-7-beta', 'alpha'))
+        self.assertFalse(offered('2611-8-release', 'alpha'))
         self.assertFalse(offered('2611-6-alpha', 'beta'))
         self.assertTrue(offered('2611-6-beta', 'beta'))
-        self.assertTrue(offered('2611-6-release', 'beta'))
+        self.assertFalse(offered('2611-6-release', 'beta'))
+        self.assertTrue(offered('2611-6-release-preview', 'release-preview'))
+        self.assertTrue(offered('2611-6-release', 'release-preview'))
         self.assertFalse(offered('2611-6-alpha', 'release'))
         self.assertFalse(offered('2611-6-beta', 'release'))
         self.assertTrue(offered('2611-6-release', 'release'))

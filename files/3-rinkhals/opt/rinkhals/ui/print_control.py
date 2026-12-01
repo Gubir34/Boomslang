@@ -5,9 +5,9 @@ SDCARD_PRINT_FILE into the printer's own print command, the same path Mainsail u
 This module only reads the state, lists the printer's files and sends the few
 requests the screen needs. Plain Python and no LVGL, so it is tested on its own.
 
-Safety: a print starts only when the printer is idle and cool enough to be told
-(browser_tools.printer_busy); cancelling asks first (on the screen); temperatures
-are capped at the same limits the slicer's safety check uses.
+Safety: a print starts only when no print is running, paused or being read
+(print_running); cancelling asks first (on the screen); temperatures are capped
+at the same limits the slicer's safety check uses.
 """
 import json
 import urllib.parse
@@ -62,6 +62,23 @@ def busy(status):
     return bool(status) and status['state'] in ('printing', 'paused')
 
 
+def print_running(http=_http):
+    """Why a print must not start now ('' when it may): one is running, paused or
+    being read, or the printer can't be asked. Heating is fine: a preheat is the
+    usual step before a print (browser_tools.printer_busy, which stops downloads
+    and slicing for a preheat too, refused every print after one)."""
+    try:
+        status = http('GET', '/printer/objects/query?print_stats&virtual_sdcard')['result']['status']
+        state = str((status.get('print_stats') or {})['state']).lower()
+    except Exception:
+        return 'the printer did not answer'
+    if state not in ('standby', 'complete', 'cancelled', 'error'):
+        return f'the printer is {state or "busy"}'
+    if (status.get('virtual_sdcard') or {}).get('is_active'):
+        return 'a file is being printed'
+    return ''
+
+
 def remaining(status):
     """Seconds left from the time printed so far and the progress, or None early on."""
     if not status or not status.get('elapsed') or not status.get('progress') or status['progress'] < 0.02:
@@ -95,12 +112,13 @@ def list_files(http=_http, limit=40):
     return sorted(files, key=lambda f: f[2], reverse=True)[:limit]
 
 
-def start(path, printer_busy, http=_http):
-    """Print a file from the printer's files. printer_busy() must say the printer is idle."""
+def start(path, running=None, http=_http):
+    """Print a file from the printer's files, unless a print is running (print_running)."""
     if not path or path.startswith('/') or '..' in path.split('/'):
         raise PrintError('That is not one of the printer\'s files.')
-    if printer_busy():
-        raise PrintError('The printer is busy or heating. Try again when it is idle.')
+    reason = (running or (lambda: print_running(http)))()
+    if reason:
+        raise PrintError(f'A print can\'t start now: {reason}.')
     try:
         http('POST', '/printer/print/start?' + urllib.parse.urlencode({'filename': path}))
     except Exception:
