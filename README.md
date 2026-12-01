@@ -8,7 +8,7 @@
 Boomslang is a fork of [Rinkhals](https://github.com/rinkhals-community/Rinkhals). It keeps Rinkhals' on-printer layout (`/useremain/rinkhals`), so apps and tools made for Rinkhals keep working, and adds support for newer firmware such as Kobra S1 `2.7.3.7`.
 
 > [!NOTE]
-> Boomslang is young: the current releases are **alpha** builds. Please report bugs on the [issue tracker](https://github.com/Gubir34/Boomslang/issues), not to the upstream Rinkhals community.
+> Boomslang is young: new work comes out as **Beta** builds first and becomes a **Release** once it has been tested on a printer. Please report bugs on the [issue tracker](https://github.com/Gubir34/Boomslang/issues), not to the upstream Rinkhals community.
 
 Boomslang is a custom firmware for some Anycubic Kobra 3D printers (specifically the ones running Kobra OS, see below for the details).
 
@@ -221,11 +221,10 @@ Every update channel has its own branch. A push to a channel branch builds and p
 
 | Branch | Update channel | What goes there |
 | -- | -- | -- |
-| `alpha` | Alpha | All new work, first. Open pull requests against this branch |
-| `beta` | Beta | Alpha builds where the bugs that were found have been fixed |
+| `beta` | Beta | All new work, first. Open pull requests against this branch |
 | `master` | Release | Beta builds that have been tested on a printer. Stable only. The default branch, so the README you read here is the stable one |
 
-A change moves up one step at a time, by fast-forwarding the next branch to the one before it (`git checkout beta && git merge --ff-only alpha && git push`, later `git checkout master && git merge --ff-only beta && git push`). The same commit then gets its own release in the new channel. Printers only get a release when they use that channel (or a less stable one with test versions enabled).
+A change becomes a Release by fast-forwarding master to beta (`git checkout master && git merge --ff-only beta && git push`). The same commit then gets its own release in the new channel. A printer takes only the releases of the channel it follows (Settings > Automatic updates: auto follows the installed version's channel, or choose Beta or Release). The Alpha channel is retired: printers that were on it now follow Beta.
 
 More and more contributors help this project move faster. Thank you everyone!
 If you want to help and contribute, whether it's code, documentation or sharing good ideas, the upstream Rinkhals community is on Discord!

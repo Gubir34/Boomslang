@@ -1,21 +1,20 @@
 name: Auto release on tag
 
-# Release names are {YY}{M} {N} {Channel}, for example "2611 3 Alpha", with
-# the tag 2611-3-alpha (see build/release-name.sh).
+# Release names are {YY}{M} {N} {Channel}, for example "2612 3 Beta", with
+# the tag 2612-3-beta (see build/release-name.sh).
 #
 # Every update channel has its own branch, and a push to it builds the next
 # release of that channel:
 #
 #   branch            channel
-#   alpha             Alpha            (all new work lands here first)
-#   beta              Beta             (bugs found in Alpha are fixed)
+#   beta              Beta             (all new work lands here first)
 #   master            Release          (tested in Beta, stable only)
 #
-# There is no branch for Release Preview: the channel still exists in the
-# release names, but nothing builds it any more.
+# Alpha (its branch) and Release Preview are retired; printers on them follow
+# Beta and Release. Their names still parse, for the old releases.
 #
-# Promote by fast-forwarding the next branch to the one before it, for example
-#   git checkout beta && git merge --ff-only alpha && git push
+# Promote by fast-forwarding master to beta:
+#   git checkout master && git merge --ff-only beta && git push
 # The same commit then gets its own release in the new channel.
 #
 #   - a hand-started run (Actions > Auto release > Run workflow) can still
@@ -30,16 +29,14 @@ on:
       channel:
         description: "Channel of the release to build from this commit"
         required: true
-        default: alpha
+        default: beta
         type: choice
         options:
-          - alpha
           - beta
           - release
   push:
     # Documentation, branding and local firmware copies do not trigger one.
     branches:
-      - alpha
       - beta
       - master
     paths-ignore:
@@ -50,7 +47,7 @@ on:
     tags:
       # Release tags only. A bare '*' meant any stray tag published a release
       # with all 12 SWU assets attached.
-      - '[0-9][0-9]*-*-*'   # 2611-3-alpha
+      - '[0-9][0-9]*-*-*'   # 2612-3-beta
       - '20*'               # dated tags from before the names (20261108_04)
 
 env:
@@ -59,7 +56,7 @@ env:
 # One build at a time per channel branch (or tag). A single group for all of
 # them lost builds: GitHub keeps only one waiting run per group and cancels the
 # one before it, so pushing master and then beta right away cancelled master's
-# Release while an Alpha was still building. Builds of different channels can
+# Release while another build was still running. Builds of different channels can
 # now run side by side; two that start in the same seconds may get the same
 # number, with different channel names (2611-26-beta, 2611-26-release), which
 # printers handle: they only take releases of their own channel.
@@ -95,7 +92,7 @@ jobs:
       run: |
         if [ "$GITHUB_REF_TYPE" = tag ]; then
           if ! sh build/release-name.sh check "$GITHUB_REF_NAME" && ! echo "$GITHUB_REF_NAME" | grep -Eq '^[0-9]{8}_[0-9]+'; then
-            echo "$GITHUB_REF_NAME is not a release name like 2611-3-alpha" >&2
+            echo "$GITHUB_REF_NAME is not a release name like 2612-3-beta" >&2
             exit 1
           fi
           # develop-test-build.yml pushes its Beta tag after making the release
@@ -111,7 +108,7 @@ jobs:
         # The channel of a push is the one of its branch
         if [ -z "$CHANNEL" ]; then
           case "$GITHUB_REF_NAME" in
-            alpha|beta) CHANNEL=$GITHUB_REF_NAME ;;
+            beta) CHANNEL=beta ;;
             master) CHANNEL=release ;;
             *) echo "Branch $GITHUB_REF_NAME has no update channel" >&2; exit 1 ;;
           esac
@@ -119,7 +116,7 @@ jobs:
         # A push to a channel branch: skip when this commit already has a
         # release of this channel (a tag pushed together with the branch builds
         # it on its own). A release of another channel does not count, so a
-        # commit promoted from alpha to beta still gets its Beta. A
+        # commit promoted from beta to master still gets its Release. A
         # hand-started run always builds.
         if [ "$GITHUB_EVENT_NAME" = push ] &&
             git ls-remote --tags origin | grep -E "^$GITHUB_SHA[[:space:]]+refs/tags/[0-9]+-[0-9]+-$CHANNEL(\^\{\})?$" > /dev/null; then
